@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { AudienceMember } from "@/lib/messaging/broadcast";
 import type { Db } from "./client";
+import type { Tables } from "./database.types";
 
 // A tag bigger than this is refused. The cap keeps the "already messaged"
 // lookup to one request (supabase-js puts .in() ids in the URL).
@@ -50,6 +51,18 @@ export function hashConfirmToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+// Compares hashes in constant time, so response timing can't reveal how much
+// of a guessed token was right.
+export function confirmTokenMatches(token: string, storedHash: string): boolean {
+  const given = Buffer.from(hashConfirmToken(token), "hex");
+  const stored = Buffer.from(storedHash, "hex");
+  return given.length === stored.length && timingSafeEqual(given, stored);
+}
+
+export function previewExpiresAt(createdAt: string): Date {
+  return new Date(new Date(createdAt).getTime() + CONFIRM_TOKEN_TTL_MINUTES * 60_000);
+}
+
 export type NewBroadcast = {
   name: string;
   bodyTemplate: string;
@@ -81,4 +94,63 @@ export async function createBroadcast(
     throw new Error(`createBroadcast failed: ${error.message}`);
   }
   return { id: data.id, createdAt: data.created_at };
+}
+
+export type Broadcast = Pick<
+  Tables<"broadcasts">,
+  | "id"
+  | "created_at"
+  | "name"
+  | "body_template"
+  | "tag_filter"
+  | "status"
+  | "confirm_token_hash"
+  | "audience_hash"
+>;
+
+export async function getBroadcast(db: Db, id: string): Promise<Broadcast | null> {
+  const { data, error } = await db
+    .from("broadcasts")
+    .select(
+      "id, created_at, name, body_template, tag_filter, status, confirm_token_hash, audience_hash",
+    )
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`getBroadcast failed: ${error.message}`);
+  }
+  return data;
+}
+
+// Moves a previewed broadcast to "sending" and clears its token, in one
+// update. Returns false if another call got there first, so a broadcast can
+// only be sent once even when send_broadcast is called twice at the same time.
+export async function claimBroadcast(db: Db, id: string): Promise<boolean> {
+  const { data, error } = await db
+    .from("broadcasts")
+    .update({ status: "sending", confirm_token_hash: null })
+    .eq("id", id)
+    .eq("status", "previewed")
+    .select("id");
+
+  if (error) {
+    throw new Error(`claimBroadcast failed: ${error.message}`);
+  }
+  return data.length === 1;
+}
+
+export async function finishBroadcast(
+  db: Db,
+  id: string,
+  counts: { sentCount: number; skippedCount: number },
+): Promise<void> {
+  const { error } = await db
+    .from("broadcasts")
+    .update({ status: "done", sent_count: counts.sentCount, skipped_count: counts.skippedCount })
+    .eq("id", id);
+
+  if (error) {
+    throw new Error(`finishBroadcast failed: ${error.message}`);
+  }
 }

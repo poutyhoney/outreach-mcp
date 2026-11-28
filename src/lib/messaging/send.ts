@@ -10,6 +10,7 @@ import {
   type Message,
   updateMessageStatus,
 } from "@/lib/db/messages";
+import { memberName, type PlannedSend } from "./broadcast";
 import type { Messaging } from "./config";
 import { checkSend, type RefusalCode } from "./guardrails";
 import { ProviderError, type SendResult } from "./provider";
@@ -119,4 +120,81 @@ export async function refreshMessageStatus(
     }
     return { message, refreshError: error.message };
   }
+}
+
+// Pause between broadcast sends, so the provider isn't hit all at once.
+export const BROADCAST_SEND_DELAY_MS = 250;
+
+export interface BroadcastSendResult {
+  sent: { contactId: string; name: string; messageId: string }[];
+  refused: { contactId: string; name: string; code: RefusalCode; reason: string }[];
+  failed: {
+    contactId: string;
+    name: string;
+    messageId: string | null;
+    errorCode: string;
+    reason: string;
+  }[];
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Sends each planned message in turn. sendToContact checks the guardrails
+// again for each one, so a window that closes mid-broadcast still refuses.
+// One failure doesn't stop the rest.
+export async function sendPlannedBroadcast(
+  deps: SendDeps,
+  broadcastId: string,
+  sends: PlannedSend[],
+  delayMs = BROADCAST_SEND_DELAY_MS,
+): Promise<BroadcastSendResult> {
+  const result: BroadcastSendResult = { sent: [], refused: [], failed: [] };
+
+  for (const [index, { member, body }] of sends.entries()) {
+    if (index > 0) {
+      await sleep(delayMs);
+    }
+    const name = memberName(member);
+    const recipient = {
+      id: member.id,
+      name,
+      phone: member.phone,
+      timezone: member.timezone,
+      consentStatus: member.consentStatus,
+    };
+
+    try {
+      const outcome = await sendToContact(deps, recipient, body, broadcastId);
+      if (outcome.status === "sent") {
+        result.sent.push({ contactId: member.id, name, messageId: outcome.messageId });
+      } else if (outcome.status === "refused") {
+        result.refused.push({
+          contactId: member.id,
+          name,
+          code: outcome.code,
+          reason: outcome.reason,
+        });
+      } else {
+        result.failed.push({
+          contactId: member.id,
+          name,
+          messageId: outcome.messageId,
+          errorCode: outcome.errorCode,
+          reason: outcome.reason,
+        });
+      }
+    } catch (error) {
+      // A database or network problem with one contact. Log it, keep going.
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[broadcast ${broadcastId}] contact ${member.id}: ${message}`);
+      result.failed.push({
+        contactId: member.id,
+        name,
+        messageId: null,
+        errorCode: "server_error",
+        reason: "A server problem stopped this send.",
+      });
+    }
+  }
+  return result;
 }
