@@ -3,7 +3,7 @@
 Where the build stands, and what was decided along the way that the brief doesn't say. Update this
 at the end of each milestone. A new chat should read it together with `BUILD-BRIEF.md`.
 
-Last updated: 2026-11-15, after M3.
+Last updated: 2026-11-27, during M4 (after #29).
 
 ## Where things stand
 
@@ -13,19 +13,22 @@ Last updated: 2026-11-15, after M3.
 | M1: Data              | Done        | #2 to 5                                 |
 | M2: MCP read tools    | Done        | #9 to 13                                |
 | M3: Writes and import | Done        | #15 to 18                               |
-| M4: Sending           | Next        |                                         |
+| M4: Sending           | In progress | #20 to 27 so far; `send_broadcast` next |
 | M5: Webhooks          | Not started |                                         |
 | M6: Real clients      | Not started |                                         |
 | M7: Evals (stretch)   | Not started |                                         |
 
-Chores: #6 and #8. #7 merged `release/2026-11-12` into `main` once, after M1.
+Chores: #6 and #8. Docs: #14, #19 (`Demos/` folder), #28 (brief rewritten as a plain app
+description), #29 (README brought in line with the brief). #7 merged `release/2026-11-12` into
+`main` once, after M1.
 
 ## Branches and releases
 
 - Current release branch: `release/2026-11-12`. Feature PRs target it, not `main`.
-- Thursday 2026-11-19: open a PR from `release/2026-11-12` to `main` (merge commit, keep the
-  branch), tag `v0.1.0` (annotated), then cut `release/2026-11-19` from `main`. Later PRs target
-  the new branch. No tags exist yet.
+- The 2026-11-19 release didn't happen yet. `release/2026-11-12` still holds everything since #7,
+  and no tags exist. When ready: open a PR from `release/2026-11-12` to `main` (merge commit, keep
+  the branch), tag `v0.1.0` (annotated), then cut a new `release/YYYY-MM-DD` from `main`. Later PRs
+  target the new branch.
 - Branch names: `m<N>/<short-topic>`, for example `m2/tools-messages`. One small PR per change.
 - Before starting the next step, confirm a PR really merged:
   `gh pr view <N> --json state --jq .state` should print `MERGED`.
@@ -57,6 +60,25 @@ Chores: #6 and #8. #7 merged `release/2026-11-12` into `main` once, after M1.
   found.
 - **Sample CSV** (`docs/samples/contacts-import.csv`): good rows, a bad phone, a duplicate, a
   short row, a bad timezone, and an opted-out contact. Use it for the M3 check and the M6 demo.
+- **Messaging** (`src/lib/messaging/`): `provider.ts` is the `MessagingProvider` interface.
+  `mock-provider.ts` (one per server process, unique ids) and `twilio-provider.ts` (API key auth)
+  implement it. `config.ts` picks one from `MESSAGING_PROVIDER` and is the only code that reads
+  the provider env vars. `sandbox.ts` decides the real recipient: sandbox mode is on unless
+  `SANDBOX_MODE` is exactly `false`, and always on when `VERCEL_ENV=preview`.
+- **Guardrails** (`src/lib/messaging/guardrails.ts`): `checkSend` runs every send rule in order
+  and returns the first refusal code, or the final body with the opt-out footer. Pure and unit
+  tested. `send_message` and the broadcast tools both use it.
+- **Rate limit** (`send_rate_limits` migration, `src/lib/db/rate-limits.ts`): 10 sends per API
+  key per 60 seconds. `take_send_quota` is one statement, so two calls can't both take the last
+  slot.
+- **Send tools**: `send_message` (`src/lib/mcp/tools/sending.ts`) and `preview_broadcast`
+  (`src/lib/mcp/tools/broadcasts.ts`). `get_message_status` now refreshes from the provider
+  (`refreshMessageStatus` in `src/lib/messaging/send.ts`).
+- **Broadcast planning** (`src/lib/messaging/broadcast.ts`): renders the template, decides send
+  or skip (with a reason) per contact, caps the audience at 50, and hashes the audience. The
+  `broadcast_preview` migration stores that `audience_hash`, and the confirm token is stored
+  hashed. `send_broadcast` will rebuild the plan and compare hashes before sending.
+- **Demos** (`Demos/`): a recording template and scripts for M0 to M3.
 - **Shared helpers**:
   - `withAudit` (`src/lib/mcp/audit.ts`) wraps every tool handler and writes an `audit_log` row.
   - `redact.ts` masks phones and redacts args.
@@ -68,12 +90,18 @@ Chores: #6 and #8. #7 merged `release/2026-11-12` into `main` once, after M1.
 
 ## Decisions and open items
 
-- **M4: MockProvider.** The M3 line in the brief mentions it, but no M3 tool sends anything. It
-  comes in M4 with the provider interface, as the M4 line says.
-- **M4: provider refresh.** `get_message_status` returns the stored status for now. See the
-  `TODO(M4)` in `src/lib/mcp/tools/messages.ts`.
-- **M4: audit gap.** Input that fails zod validation is rejected by the SDK before `withAudit`
-  runs, so it gets no audit row. Fine for reads. For send tools, log those too.
+- **Sends need a recorded opt-in.** `checkSend` refuses contacts with no consent event
+  (`no_consent`), not only opted-out ones. The brief only names opt-out; this is stricter on
+  purpose (#22).
+- **Audit gap.** Input that fails zod validation is rejected by the SDK before `withAudit` runs,
+  so it gets no audit row. Fine for reads. `send_message` keeps its zod schema loose and checks
+  values itself with `safeParse`, so a bad send still gets an audit row. Do the same in
+  `send_broadcast`.
+- **Confirm token stays out of the audit log.** `preview_broadcast` returns the token, but the
+  summary written to `audit_log` leaves it out.
+- **M4 done-when still open.** Every refusal case needs a passing test, and one real
+  `send_message` (with `MESSAGING_PROVIDER=twilio`, sandbox on) has to land in the Twilio Virtual
+  Phone inbox.
 - **M6: OAuth.** Claude custom connectors expect OAuth. This server uses Bearer keys, which work
   for Claude Code and Inspector. Decide how to handle it when M6 starts.
 - **No new dependencies for import.** The CSV parser and phone normalizer are our own. Phones
