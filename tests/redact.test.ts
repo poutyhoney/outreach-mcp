@@ -32,6 +32,13 @@ describe("redactArgs", () => {
     });
   });
 
+  it("never stores a secret, wherever it is", () => {
+    expect(redactArgs({ confirm_token: "abc123", nested: { api_token: "xyz" } })).toEqual({
+      confirm_token: "[redacted]",
+      nested: { api_token: "[redacted]" },
+    });
+  });
+
   it("turns undefined into null so the result is valid JSON", () => {
     expect(redactArgs({ cursor: undefined })).toEqual({ cursor: null });
   });
