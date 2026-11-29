@@ -4,8 +4,8 @@ A remote MCP server, built on Next.js and Supabase, that lets an AI client manag
 SMS through a messaging provider. Texting compliance rules (opt-outs, sending windows, two-step
 broadcast confirmation) are enforced in server code, not left to the model.
 
-> Status: Milestones 0 to 3 are done. Milestone 4 (sending) is in progress: `send_message` and
-> `preview_broadcast` work, `send_broadcast` is next. Webhooks and deployment come in Milestone 5.
+> Status: Milestones 0 to 4 are done. The server sends single texts and broadcasts, in sandbox
+> mode. Webhooks and deployment come in Milestone 5.
 > [BUILD-BRIEF.md](BUILD-BRIEF.md) has the full spec, and [docs/progress.md](docs/progress.md)
 > tracks where the build stands.
 
@@ -28,19 +28,19 @@ Next.js on Vercel
 
 ## Tools
 
-| Tool                  | What it does                                                         |
-| --------------------- | -------------------------------------------------------------------- |
-| `search_contacts`     | Find contacts by name, phone, tag, or consent status. Paginated.     |
-| `get_contact`         | One contact with tags, consent status, and the last 10 messages.     |
-| `get_conversation`    | The full message thread for a contact.                               |
-| `list_opt_outs`       | Opted-out contacts, with when and how they opted out.                |
-| `get_message_status`  | A message's delivery status, refreshed from the provider.            |
-| `upsert_contact`      | Create or update a contact by phone number.                          |
-| `tag_contacts`        | Add or remove a tag for up to 100 contacts.                          |
-| `import_contacts_csv` | Import up to 5,000 CSV rows. Dry run by default.                     |
-| `send_message`        | Text one contact, if every guardrail passes.                         |
-| `preview_broadcast`   | Show who a broadcast would reach, who gets skipped, and samples.     |
-| `send_broadcast`      | Send a previewed broadcast with its one-time confirm token. **[M4]** |
+| Tool                  | What it does                                                     |
+| --------------------- | ---------------------------------------------------------------- |
+| `search_contacts`     | Find contacts by name, phone, tag, or consent status. Paginated. |
+| `get_contact`         | One contact with tags, consent status, and the last 10 messages. |
+| `get_conversation`    | The full message thread for a contact.                           |
+| `list_opt_outs`       | Opted-out contacts, with when and how they opted out.            |
+| `get_message_status`  | A message's delivery status, refreshed from the provider.        |
+| `upsert_contact`      | Create or update a contact by phone number.                      |
+| `tag_contacts`        | Add or remove a tag for up to 100 contacts.                      |
+| `import_contacts_csv` | Import up to 5,000 CSV rows. Dry run by default.                 |
+| `send_message`        | Text one contact, if every guardrail passes.                     |
+| `preview_broadcast`   | Show who a broadcast would reach, who gets skipped, and samples. |
+| `send_broadcast`      | Send a previewed broadcast with its one-time confirm token.      |
 
 The server also exposes a resource, `outreach://compliance-rules`, so a client can read the rules
 instead of guessing them.
@@ -142,7 +142,7 @@ the model asks for.
 - **Two-step broadcasts.** `preview_broadcast` returns a one-time confirm token. `send_broadcast`
   needs that token, and it refuses if the audience changed since the preview. Broadcasts are capped
   at 50 recipients.
-- **Rate limit.** Send tools are limited per API key.
+- **Rate limit.** Send tools share a limit of 10 calls per API key per minute.
 - **Audit log.** Every tool call writes a row with redacted arguments and the result.
 - **Imports don't grant consent.** A CSV import records consent only from a `consent` column, and
   never opts back in a contact who opted out.
@@ -183,3 +183,5 @@ npm run test:db    # needs the local Supabase stack; refuses to run against anyt
 - Input that fails schema validation is rejected before the audit wrapper runs, so it gets no audit
   row.
 - Inbound replies, STOP handling, and delivery callbacks need the Milestone 5 webhooks.
+- If the server stops in the middle of a broadcast, the broadcast stays `sending`. The messages it
+  sent are all recorded.

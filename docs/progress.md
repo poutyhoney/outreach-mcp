@@ -3,7 +3,7 @@
 Where the build stands, and what was decided along the way that the brief doesn't say. Update this
 at the end of each milestone. A new chat should read it together with `BUILD-BRIEF.md`.
 
-Last updated: 2026-11-27, during M4 (after #29).
+Last updated: 2026-11-28, end of M4 (after #32).
 
 ## Where things stand
 
@@ -13,14 +13,14 @@ Last updated: 2026-11-27, during M4 (after #29).
 | M1: Data              | Done        | #2 to 5                                 |
 | M2: MCP read tools    | Done        | #9 to 13                                |
 | M3: Writes and import | Done        | #15 to 18                               |
-| M4: Sending           | In progress | #20 to 27 so far; `send_broadcast` next |
+| M4: Sending           | Done        | #20 to 27, #31, #32                     |
 | M5: Webhooks          | Not started |                                         |
 | M6: Real clients      | Not started |                                         |
 | M7: Evals (stretch)   | Not started |                                         |
 
 Chores: #6 and #8. Docs: #14, #19 (`Demos/` folder), #28 (brief rewritten as a plain app
-description), #29 (README brought in line with the brief). #7 merged `release/2026-11-12` into
-`main` once, after M1.
+description), #29 (README brought in line with the brief), #30 (M4 progress notes), #33 (M4
+wrap-up). #7 merged `release/2026-11-12` into `main` once, after M1.
 
 ## Branches and releases
 
@@ -71,17 +71,23 @@ description), #29 (README brought in line with the brief). #7 merged `release/20
 - **Rate limit** (`send_rate_limits` migration, `src/lib/db/rate-limits.ts`): 10 sends per API
   key per 60 seconds. `take_send_quota` is one statement, so two calls can't both take the last
   slot.
-- **Send tools**: `send_message` (`src/lib/mcp/tools/sending.ts`) and `preview_broadcast`
-  (`src/lib/mcp/tools/broadcasts.ts`). `get_message_status` now refreshes from the provider
-  (`refreshMessageStatus` in `src/lib/messaging/send.ts`).
+- **Send tools**: `send_message` (`src/lib/mcp/tools/sending.ts`), and `preview_broadcast` and
+  `send_broadcast` (`src/lib/mcp/tools/broadcasts.ts`). `get_message_status` refreshes from the
+  provider (`refreshMessageStatus` in `src/lib/messaging/send.ts`).
+- **Broadcast confirm** (`src/lib/db/broadcasts.ts`): `checkBroadcastConfirm` is pure and decides
+  whether a send may go ahead: status, token, 15-minute expiry, audience hash. `claimBroadcast`
+  moves the row from `previewed` to `sending` in one conditional update and clears the token, so a
+  preview can be sent once. `sendPlannedBroadcast` (`src/lib/messaging/send.ts`) sends one at a
+  time, 250 ms apart, and keeps going after a failure.
 - **Broadcast planning** (`src/lib/messaging/broadcast.ts`): renders the template, decides send
   or skip (with a reason) per contact, caps the audience at 50, and hashes the audience. The
   `broadcast_preview` migration stores that `audience_hash`, and the confirm token is stored
-  hashed. `send_broadcast` will rebuild the plan and compare hashes before sending.
-- **Demos** (`Demos/`): a recording template and scripts for M0 to M3.
+  hashed. `send_broadcast` rebuilds the plan and compares hashes before sending.
+- **Demos** (`Demos/`): a recording template and scripts for M0 to M4.
 - **Shared helpers**:
   - `withAudit` (`src/lib/mcp/audit.ts`) wraps every tool handler and writes an `audit_log` row.
-  - `redact.ts` masks phones and redacts args.
+  - `redact.ts` masks phones, shortens long text, and replaces any argument named like a secret
+    (`token`, `secret`, `password`) with `[redacted]`.
   - `toolResult` and `toolError` (`src/lib/mcp/results.ts`) return structured content plus a text
     summary.
   - `contactLookupInput`, `parseContactLookup` and `displayName` (`src/lib/mcp/tools/contacts.ts`)
@@ -93,15 +99,29 @@ description), #29 (README brought in line with the brief). #7 merged `release/20
 - **Sends need a recorded opt-in.** `checkSend` refuses contacts with no consent event
   (`no_consent`), not only opted-out ones. The brief only names opt-out; this is stricter on
   purpose (#22).
-- **Audit gap.** Input that fails zod validation is rejected by the SDK before `withAudit` runs,
-  so it gets no audit row. Fine for reads. `send_message` keeps its zod schema loose and checks
-  values itself with `safeParse`, so a bad send still gets an audit row. Do the same in
-  `send_broadcast`.
-- **Confirm token stays out of the audit log.** `preview_broadcast` returns the token, but the
-  summary written to `audit_log` leaves it out.
-- **M4 done-when still open.** Every refusal case needs a passing test, and one real
-  `send_message` (with `MESSAGING_PROVIDER=twilio`, sandbox on) has to land in the Twilio Virtual
-  Phone inbox.
+- **Loose schemas on send tools.** Input that fails zod validation is rejected by the SDK before
+  `withAudit` runs, so it gets no audit row. Fine for reads. `send_message` and `send_broadcast`
+  keep their zod schemas loose and check values with `safeParse`, so a bad send still gets an
+  audit row.
+- **Confirm token never stored in plain text.** `preview_broadcast` leaves it out of its audit
+  summary, `send_broadcast`'s audit args show `[redacted]` (#31), and the database holds only its
+  sha256 hash.
+- **M4 done-when met.** Every refusal has a passing test: unit tests for the six `checkSend` codes
+  and the four `checkBroadcastConfirm` codes (#32), and a DB test for the rate limit. A real
+  `send_message` to Lucy Fairbanks landed in the Virtual Phone as `delivered` on 2026-11-16.
+- **Rate limit: 10 sends per API key per 60 seconds**, shared by `send_message` and
+  `send_broadcast`. A broadcast counts as one call. The counter is a Postgres row, so it works
+  across serverless instances.
+- **Mock ids are random UUIDs** (`mock-<uuid>`). Counting from 1 per instance broke the unique
+  index on provider message ids (#25).
+- **Confirm token lasts 15 minutes** and works once. After that, the model must preview again and
+  show the user the new numbers.
+- **Known gap: a broadcast can stay `sending`.** If the server stops mid-loop, the row is never
+  set to `done`. Every message it sent is saved with its `broadcast_id`, so nothing is lost. Not
+  fixed in M4.
+- **A2P 10DLC registration isn't needed** while sandbox mode is on, because texts go to the
+  Virtual Phone. Real US texting would need it (error 30034 for an unregistered 10DLC number,
+  30032 for an unverified toll-free number).
 - **M6: OAuth.** Claude custom connectors expect OAuth. This server uses Bearer keys, which work
   for Claude Code and Inspector. Decide how to handle it when M6 starts.
 - **No new dependencies for import.** The CSV parser and phone normalizer are our own. Phones
