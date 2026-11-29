@@ -2,9 +2,9 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { normalizeTag } from "@/lib/contacts/validate";
 import {
+  checkBroadcastConfirm,
   claimBroadcast,
   CONFIRM_TOKEN_TTL_MINUTES,
-  confirmTokenMatches,
   createBroadcast,
   createConfirmToken,
   finishBroadcast,
@@ -187,45 +187,19 @@ export function registerBroadcastTools(server: McpServer): void {
           `No broadcast with id ${args.broadcast_id}. Run preview_broadcast first. Nothing was sent.`,
         );
       }
-      if (broadcast.status !== "previewed") {
-        return toolError(
-          `Broadcast "${broadcast.name}" was already confirmed (status: ${broadcast.status}). Each preview can be sent once. Nothing was sent.`,
-        );
-      }
-      if (
-        !broadcast.confirm_token_hash ||
-        !confirmTokenMatches(args.confirm_token, broadcast.confirm_token_hash)
-      ) {
-        return toolError(
-          "The confirm_token doesn't match this broadcast. Use the token from its preview. Nothing was sent.",
-        );
-      }
-
-      const now = new Date();
-      if (now > previewExpiresAt(broadcast.created_at)) {
-        return toolError(
-          `The preview is older than ${CONFIRM_TOKEN_TTL_MINUTES} minutes. Run preview_broadcast again and show the user the new preview. Nothing was sent.`,
-        );
-      }
 
       const audience = await getTagAudience(db, broadcast.tag_filter);
-      if (!audience || audienceHash(audience) !== broadcast.audience_hash) {
-        return toolError(
-          `The audience for tag "${broadcast.tag_filter}" changed since the preview: contacts joined or left the tag, or opted in or out. ` +
-            "Run preview_broadcast again and show the user the new numbers. Nothing was sent.",
-        );
+      const now = new Date();
+      const check = checkBroadcastConfirm(broadcast, args.confirm_token, audience, now);
+      if (!check.ok) {
+        return toolError(check.reason);
       }
 
       const messaged = await messagedContactIds(
         db,
-        audience.map((member) => member.id),
+        check.audience.map((member) => member.id),
       );
-      const plan = planBroadcast(audience, broadcast.body_template, messaged, now);
-      if (plan.sends.length > MAX_BROADCAST_RECIPIENTS) {
-        return toolError(
-          `This broadcast would reach ${plan.sends.length} contacts. The limit is ${MAX_BROADCAST_RECIPIENTS}. Nothing was sent.`,
-        );
-      }
+      const plan = planBroadcast(check.audience, broadcast.body_template, messaged, now);
 
       // Before the claim, so a config error can't leave the broadcast stuck in "sending".
       const messaging = getMessaging();

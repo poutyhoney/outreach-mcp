@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { AudienceMember } from "@/lib/messaging/broadcast";
+import { type AudienceMember, audienceHash } from "@/lib/messaging/broadcast";
 import type { Db } from "./client";
 import type { Tables } from "./database.types";
 
@@ -153,4 +153,55 @@ export async function finishBroadcast(
   if (error) {
     throw new Error(`finishBroadcast failed: ${error.message}`);
   }
+}
+
+export type ConfirmRefusalCode =
+  "already_confirmed" | "wrong_token" | "expired" | "audience_changed";
+
+export type ConfirmCheck =
+  | { ok: true; audience: AudienceMember[] }
+  | { ok: false; code: ConfirmRefusalCode; reason: string };
+
+// Decides whether a send_broadcast call may go ahead. Pure: the caller loads
+// the broadcast and its current audience, and passes in the time. Each
+// refusal's reason ends with "Nothing was sent", which is true because
+// nothing has been written yet.
+export function checkBroadcastConfirm(
+  broadcast: Broadcast,
+  token: string,
+  audience: AudienceMember[] | null,
+  now: Date,
+): ConfirmCheck {
+  if (broadcast.status !== "previewed") {
+    return {
+      ok: false,
+      code: "already_confirmed",
+      reason: `Broadcast "${broadcast.name}" was already confirmed (status: ${broadcast.status}). Each preview can be sent once. Nothing was sent.`,
+    };
+  }
+  if (!broadcast.confirm_token_hash || !confirmTokenMatches(token, broadcast.confirm_token_hash)) {
+    return {
+      ok: false,
+      code: "wrong_token",
+      reason:
+        "The confirm_token doesn't match this broadcast. Use the token from its preview. Nothing was sent.",
+    };
+  }
+  if (now > previewExpiresAt(broadcast.created_at)) {
+    return {
+      ok: false,
+      code: "expired",
+      reason: `The preview is older than ${CONFIRM_TOKEN_TTL_MINUTES} minutes. Run preview_broadcast again and show the user the new preview. Nothing was sent.`,
+    };
+  }
+  if (!audience || audienceHash(audience) !== broadcast.audience_hash) {
+    return {
+      ok: false,
+      code: "audience_changed",
+      reason:
+        `The audience for tag "${broadcast.tag_filter}" changed since the preview: contacts joined or left the tag, or opted in or out. ` +
+        "Run preview_broadcast again and show the user the new numbers. Nothing was sent.",
+    };
+  }
+  return { ok: true, audience };
 }
