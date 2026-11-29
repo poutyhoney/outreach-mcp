@@ -14,7 +14,7 @@ Loom) and linked below. No video files go in the repo.
 | M1: Data              | [m1-data.md](m1-data.md)                           | Not recorded |          |
 | M2: MCP read tools    | [m2-mcp-read-tools.md](m2-mcp-read-tools.md)       | Not recorded |          |
 | M3: Writes and import | [m3-writes-and-import.md](m3-writes-and-import.md) | Not recorded |          |
-| M4: Sending           |                                                    |              |          |
+| M4: Sending           | [m4-sending.md](m4-sending.md)                     | Not recorded |          |
 | M5: Webhooks          |                                                    |              |          |
 | M6: Real clients      |                                                    |              |          |
 | M7: Evals (stretch)   |                                                    |              |          |
