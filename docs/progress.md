@@ -3,7 +3,7 @@
 Where the build stands, and what was decided along the way that the brief doesn't say. Update this
 at the end of each milestone. A new chat should read it together with `BUILD-BRIEF.md`.
 
-Last updated: 2026-11-28, end of M4 (after #32).
+Last updated: 2026-11-29, after the v0.1.0 release (#34).
 
 ## Where things stand
 
@@ -24,11 +24,15 @@ wrap-up). #7 merged `release/2026-11-12` into `main` once, after M1.
 
 ## Branches and releases
 
-- Current release branch: `release/2026-11-12`. Feature PRs target it, not `main`.
-- The 2026-11-19 release didn't happen yet. `release/2026-11-12` still holds everything since #7,
-  and no tags exist. When ready: open a PR from `release/2026-11-12` to `main` (merge commit, keep
-  the branch), tag `v0.1.0` (annotated), then cut a new `release/YYYY-MM-DD` from `main`. Later PRs
-  target the new branch.
+- Current release branch: `release/2026-11-29`, cut from `main` after v0.1.0. Feature PRs target
+  it, not `main`.
+- Releases so far: #7 (M1, no tag) and #34 (M2 to M4, tagged `v0.1.0`). `release/2026-11-12` is
+  kept but no longer used.
+- To release: open a PR from the release branch to `main` with an explicit `--head` and
+  `--title`, merge it with a merge commit and keep the branch, tag the merge `v0.<N>.0`
+  (annotated), then cut the next `release/YYYY-MM-DD` from `main`.
+- `main` requires a PR and the `check` and `db` jobs. It requires no approving review, because
+  this repo has one person.
 - Branch names: `m<N>/<short-topic>`, for example `m2/tools-messages`. One small PR per change.
 - Before starting the next step, confirm a PR really merged:
   `gh pr view <N> --json state --jq .state` should print `MERGED`.
