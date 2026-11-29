@@ -72,6 +72,7 @@ export type Database = {
       };
       broadcasts: {
         Row: {
+          audience_hash: string | null;
           body_template: string;
           confirm_token_hash: string | null;
           created_at: string;
@@ -85,6 +86,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          audience_hash?: string | null;
           body_template: string;
           confirm_token_hash?: string | null;
           created_at?: string;
@@ -97,6 +99,7 @@ export type Database = {
           tag_filter: string;
         };
         Update: {
+          audience_hash?: string | null;
           body_template?: string;
           confirm_token_hash?: string | null;
           created_at?: string;
@@ -154,6 +157,13 @@ export type Database = {
             referencedRelation: "contacts";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "consent_events_contact_id_fkey";
+            columns: ["contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts_with_consent";
+            referencedColumns: ["id"];
+          },
         ];
       };
       contact_tags: {
@@ -189,6 +199,13 @@ export type Database = {
             columns: ["contact_id"];
             isOneToOne: false;
             referencedRelation: "contacts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "contact_tags_contact_id_fkey";
+            columns: ["contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts_with_consent";
             referencedColumns: ["id"];
           },
           {
@@ -297,6 +314,40 @@ export type Database = {
             referencedRelation: "contacts";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "messages_contact_id_fkey";
+            columns: ["contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts_with_consent";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      send_rate_limits: {
+        Row: {
+          api_key_id: string;
+          used: number;
+          window_start: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          api_key_id: string;
+          used: number;
+          window_start: string;
+        };
+        Update: {
+          api_key_id?: string;
+          used?: number;
+          window_start?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "send_rate_limits_api_key_id_fkey";
+            columns: ["api_key_id"];
+            isOneToOne: false;
+            referencedRelation: "api_keys";
+            referencedColumns: ["id"];
+          },
         ];
       };
       tags: {
@@ -331,9 +382,37 @@ export type Database = {
         ComputedFields: never;
         Relationships: [];
       };
+      contacts_with_consent: {
+        Row: {
+          consent_channel: Database["public"]["Enums"]["consent_channel"] | null;
+          consent_status: Database["public"]["Enums"]["consent_type"] | null;
+          consent_status_at: string | null;
+          created_at: string;
+          custom_fields: NonNullable<Json>;
+          first_name: string | null;
+          id: string;
+          is_opted_out: boolean | null;
+          last_name: string | null;
+          phone_e164: string;
+          timezone: string | null;
+        };
+        ComputedFields: never;
+        Relationships: [];
+      };
     };
     Functions: {
-      [_ in never]: never;
+      import_contacts: {
+        Args: { p_dry_run?: boolean; p_rows: Json; p_source: string };
+        Returns: Json;
+      };
+      take_send_quota: {
+        Args: { p_api_key_id: string; p_limit: number; p_window_seconds: number };
+        Returns: {
+          allowed: boolean;
+          resets_at: string;
+          used: number;
+        }[];
+      };
     };
     Enums: {
       broadcast_status: "draft" | "previewed" | "confirmed" | "sending" | "done";
