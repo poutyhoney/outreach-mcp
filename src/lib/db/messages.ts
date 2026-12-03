@@ -1,5 +1,5 @@
 import type { Db } from "./client";
-import type { Tables, TablesUpdate } from "./database.types";
+import type { Enums, Tables, TablesUpdate } from "./database.types";
 
 export type Message = Pick<
   Tables<"messages">,
@@ -176,6 +176,52 @@ export async function advanceMessageStatus(
     throw new Error(`advanceMessageStatus failed: ${error.message}`);
   }
   return data.length > 0;
+}
+
+// The contact who was sent the newest text that sandbox mode redirected to
+// `number`. Null when nothing has been sent there yet.
+export async function latestRedirectedRecipient(db: Db, number: string): Promise<string | null> {
+  const { data, error } = await db
+    .from("messages")
+    .select("contact_id")
+    .eq("direction", "outbound")
+    .eq("sandbox_redirected_to", number)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`latestRedirectedRecipient failed: ${error.message}`);
+  }
+  return data?.contact_id ?? null;
+}
+
+export type InboundText = {
+  contactId: string;
+  body: string;
+  provider: string;
+  providerMessageId: string;
+  sandboxRedirectedTo: string | null;
+  consent: Enums<"consent_type"> | null;
+};
+
+// Saves an inbound text and its consent change in one transaction, through
+// the record_inbound_sms Postgres function. Returns false for a duplicate.
+export async function recordInboundText(db: Db, input: InboundText): Promise<boolean> {
+  const { data, error } = await db.rpc("record_inbound_sms", {
+    p_contact_id: input.contactId,
+    p_body: input.body,
+    p_provider: input.provider,
+    p_provider_message_id: input.providerMessageId,
+    // Leaving an optional argument out lets Postgres use its default, null.
+    p_sandbox_redirected_to: input.sandboxRedirectedTo ?? undefined,
+    p_consent: input.consent ?? undefined,
+  });
+
+  if (error) {
+    throw new Error(`recordInboundText failed: ${error.message}`);
+  }
+  return data;
 }
 
 // The contacts in `contactIds` that already have an outbound message that
