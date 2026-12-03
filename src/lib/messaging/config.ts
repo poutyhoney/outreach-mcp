@@ -4,6 +4,7 @@ import { MockProvider } from "./mock-provider";
 import type { MessagingProvider } from "./provider";
 import { isSandboxMode } from "./sandbox";
 import { TwilioProvider } from "./twilio-provider";
+import { statusCallbackUrl } from "../webhooks/signature";
 
 type Env = Record<string, string | undefined>;
 
@@ -11,6 +12,8 @@ export interface Messaging {
   provider: MessagingProvider;
   from: string;
   sandbox: boolean;
+  // Undefined on localhost, where Twilio has nothing to call back.
+  statusCallbackUrl?: string;
 }
 
 const MOCK_FROM_NUMBER = "+18885550100";
@@ -41,7 +44,12 @@ export function getMessaging(env: Env = process.env): Messaging {
       apiKeySid: required(env, "TWILIO_API_KEY_SID"),
       apiKeySecret: required(env, "TWILIO_API_KEY_SECRET"),
     });
-    return { provider, from: required(env, "TWILIO_FROM_NUMBER"), sandbox };
+    return {
+      provider,
+      from: required(env, "TWILIO_FROM_NUMBER"),
+      sandbox,
+      statusCallbackUrl: statusCallbackUrl(env),
+    };
   }
 
   throw new Error(`MESSAGING_PROVIDER must be "mock" or "twilio", not "${providerName}".`);

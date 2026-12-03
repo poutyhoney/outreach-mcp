@@ -131,6 +131,53 @@ export async function updateMessageStatus(
   }
 }
 
+// Finds the row for a provider's message id, e.g. Twilio's SM... sid.
+export async function getMessageByProviderId(
+  db: Db,
+  provider: string,
+  providerMessageId: string,
+): Promise<Message | null> {
+  const { data, error } = await db
+    .from("messages")
+    .select(MESSAGE_COLUMNS)
+    .eq("provider", provider)
+    .eq("provider_message_id", providerMessageId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`getMessageByProviderId failed: ${error.message}`);
+  }
+  return data;
+}
+
+// Compare-and-set: moves a message from `from` to `to` only if its status is
+// still `from`. Returns false when another update changed it first, so two
+// callbacks arriving together can't overwrite each other.
+export async function advanceMessageStatus(
+  db: Db,
+  id: string,
+  from: string,
+  to: string,
+  errorCode?: string | null,
+): Promise<boolean> {
+  const row: TablesUpdate<"messages"> = { status: to };
+  if (errorCode !== undefined) {
+    row.error_code = errorCode;
+  }
+
+  const { data, error } = await db
+    .from("messages")
+    .update(row)
+    .eq("id", id)
+    .eq("status", from)
+    .select("id");
+
+  if (error) {
+    throw new Error(`advanceMessageStatus failed: ${error.message}`);
+  }
+  return data.length > 0;
+}
+
 // The contacts in `contactIds` that already have an outbound message that
 // didn't fail. One query for a whole broadcast audience.
 export async function messagedContactIds(db: Db, contactIds: string[]): Promise<Set<string>> {

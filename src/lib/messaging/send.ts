@@ -4,12 +4,15 @@
 import type { Db } from "@/lib/db/client";
 import type { Enums } from "@/lib/db/database.types";
 import {
+  advanceMessageStatus,
   createOutboundMessage,
+  getMessage,
   hasBeenMessaged,
   isFinalStatus,
   type Message,
   updateMessageStatus,
 } from "@/lib/db/messages";
+import { shouldUpdateStatus } from "@/lib/webhooks/status";
 import { memberName, type PlannedSend } from "./broadcast";
 import type { Messaging } from "./config";
 import { checkSend, type RefusalCode } from "./guardrails";
@@ -67,7 +70,12 @@ export async function sendToContact(
 
   let sent: SendResult;
   try {
-    sent = await messaging.provider.send({ to: sendTo, from: messaging.from, body: check.body });
+    sent = await messaging.provider.send({
+      to: sendTo,
+      from: messaging.from,
+      body: check.body,
+      statusCallbackUrl: messaging.statusCallbackUrl,
+    });
   } catch (error) {
     const errorCode = error instanceof ProviderError ? error.code : "unknown";
     await updateMessageStatus(db, messageId, { status: "failed", errorCode });
@@ -108,11 +116,22 @@ export async function refreshMessageStatus(
 
   try {
     const latest = await messaging.provider.getStatus(providerMessageId);
-    if (latest.status === message.status) {
+    // Same rule as the status webhook: only ever move forward.
+    if (!shouldUpdateStatus(message.status, latest.status)) {
       return { message };
     }
     const errorCode = latest.errorCode ?? null;
-    await updateMessageStatus(db, message.id, { status: latest.status, errorCode });
+    const moved = await advanceMessageStatus(
+      db,
+      message.id,
+      message.status,
+      latest.status,
+      errorCode,
+    );
+    if (!moved) {
+      // A callback updated the row while we asked the provider. Show that instead.
+      return { message: (await getMessage(db, message.id)) ?? message };
+    }
     return { message: { ...message, status: latest.status, error_code: errorCode } };
   } catch (error) {
     if (!(error instanceof ProviderError)) {

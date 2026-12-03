@@ -140,6 +140,15 @@ describe("sendToContact", () => {
     expect(await messageCount(recipient().id)).toBe(before);
   });
 
+  it("passes the status callback URL to the provider", async () => {
+    const { messaging, provider } = mockMessaging();
+    messaging.statusCallbackUrl = "https://outreach.example.test/api/webhooks/status";
+    await sendToContact({ db, messaging, now: NOON_CHICAGO }, tess, "Callback?");
+    expect(provider.sent[0].statusCallbackUrl).toBe(
+      "https://outreach.example.test/api/webhooks/status",
+    );
+  });
+
   it("records a provider failure as a failed message", async () => {
     const { messaging, provider } = mockMessaging();
     provider.failNext(1, "30003");
@@ -167,7 +176,20 @@ describe("refreshMessageStatus", () => {
     expect(message.status).toBe("delivered");
     expect(await getMessage(db, outcome.messageId)).toMatchObject({ status: "delivered" });
   });
+  it("never moves a status backward", async () => {
+    const { messaging } = mockMessaging();
+    const outcome = await sendToContact({ db, messaging, now: NOON_CHICAGO }, tess, "Order?");
+    if (outcome.status !== "sent") throw new Error("expected a sent outcome");
 
+    // A callback already moved the row to "sent", but the provider still says "queued".
+    await db.from("messages").update({ status: "sent" }).eq("id", outcome.messageId);
+    const stored = await getMessage(db, outcome.messageId);
+    if (!stored) throw new Error("message row is missing");
+
+    const { message } = await refreshMessageStatus(db, messaging, stored);
+    expect(message.status).toBe("sent");
+    expect(await getMessage(db, outcome.messageId)).toMatchObject({ status: "sent" });
+  });
   it("skips messages from another provider", async () => {
     const { messaging } = mockMessaging();
     const fromTwilio = {

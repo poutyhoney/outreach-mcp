@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { checkTwilioSignature, webhookUrl } from "@/lib/webhooks/signature";
+import { checkTwilioSignature, statusCallbackUrl, webhookUrl } from "@/lib/webhooks/signature";
 
 const PATH = "/api/webhooks/inbound";
 const env = {
@@ -75,5 +75,15 @@ describe("checkTwilioSignature", () => {
     expect(
       checkTwilioSignature(PATH, goodSignature, params, { TWILIO_AUTH_TOKEN: "test-auth-token" }),
     ).toMatchObject({ reason: "not_configured" });
+  });
+});
+describe("statusCallbackUrl", () => {
+  it("points at the status webhook on a public https URL", () => {
+    expect(statusCallbackUrl(env)).toBe("https://outreach.example.test/api/webhooks/status");
+  });
+
+  it("is left out on localhost or when no base URL is set", () => {
+    expect(statusCallbackUrl({ PUBLIC_BASE_URL: "http://localhost:3000" })).toBeUndefined();
+    expect(statusCallbackUrl({})).toBeUndefined();
   });
 });
