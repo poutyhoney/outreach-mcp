@@ -26,6 +26,14 @@ describe("getMessaging", () => {
     expect(messaging.from).toBe("+18885550100");
   });
 
+  it("adds a status callback URL only for a public https base URL", () => {
+    expect(getMessaging({}).statusCallbackUrl).toBeUndefined();
+    expect(
+      getMessaging({ ...twilioEnv, PUBLIC_BASE_URL: "https://outreach.example.test" })
+        .statusCallbackUrl,
+    ).toBe("https://outreach.example.test/api/webhooks/status");
+  });
+
   it("names the missing variable", () => {
     const missingSecret = { ...twilioEnv, TWILIO_API_KEY_SECRET: undefined };
     expect(() => getMessaging(missingSecret)).toThrow("TWILIO_API_KEY_SECRET");

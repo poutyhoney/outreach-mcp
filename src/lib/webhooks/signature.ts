@@ -7,6 +7,7 @@ import twilio from "twilio";
 type Env = Record<string, string | undefined>;
 
 export const SIGNATURE_HEADER = "x-twilio-signature";
+export const STATUS_WEBHOOK_PATH = "/api/webhooks/status";
 
 export type SignatureRefusal = "not_configured" | "missing_signature" | "bad_signature";
 
@@ -17,6 +18,16 @@ export type SignatureCheck = { ok: true } | { ok: false; reason: SignatureRefusa
 export function webhookUrl(path: string, env: Env = process.env): string {
   const base = (env.PUBLIC_BASE_URL ?? "").replace(/\/+$/, "");
   return `${base}${path}`;
+}
+
+// Where Twilio should send delivery updates. Twilio can't reach localhost, so
+// without a public https URL sends go out with no callback, and
+// get_message_status asks Twilio for the status instead.
+export function statusCallbackUrl(env: Env = process.env): string | undefined {
+  if (!env.PUBLIC_BASE_URL?.startsWith("https://")) {
+    return undefined;
+  }
+  return webhookUrl(STATUS_WEBHOOK_PATH, env);
 }
 
 // A refusal carries the URL we checked against, so the route can log it.
