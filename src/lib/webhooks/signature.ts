@@ -8,6 +8,7 @@ type Env = Record<string, string | undefined>;
 
 export const SIGNATURE_HEADER = "x-twilio-signature";
 export const STATUS_WEBHOOK_PATH = "/api/webhooks/status";
+export const INBOUND_WEBHOOK_PATH = "/api/webhooks/inbound";
 
 export type SignatureRefusal = "not_configured" | "missing_signature" | "bad_signature";
 

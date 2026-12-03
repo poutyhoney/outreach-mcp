@@ -405,6 +405,17 @@ export type Database = {
         Args: { p_dry_run?: boolean; p_rows: Json; p_source: string };
         Returns: Json;
       };
+      record_inbound_sms: {
+        Args: {
+          p_body: string;
+          p_consent?: Database["public"]["Enums"]["consent_type"];
+          p_contact_id: string;
+          p_provider: string;
+          p_provider_message_id: string;
+          p_sandbox_redirected_to?: string;
+        };
+        Returns: boolean;
+      };
       take_send_quota: {
         Args: { p_api_key_id: string; p_limit: number; p_window_seconds: number };
         Returns: {
